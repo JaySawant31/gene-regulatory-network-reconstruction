@@ -1,92 +1,117 @@
 # Gene Regulatory Network Reconstruction from Single-Cell RNA-seq
 
-This project compares two machine learning approaches for reconstructing gene regulatory networks (GRNs) from single-cell gene expression data.
+This project compares two machine learning approaches for 
+reconstructing Gene Regulatory Networks (GRNs) from single-cell 
+RNA sequencing (scRNA-seq) data.
 
-A GRN describes how transcription factors (TFs) may regulate other genes. Given a cell-by-gene expression matrix, the models assign scores to possible TF–target interactions and rank the most likely regulatory edges.
+A GRN describes how transcription factors (TFs) regulate other 
+genes. The objective is to identify and rank potential regulatory 
+interactions using gene expression data.
 
-## Methods
+## Methodology
 
-- **GENIE3-style ExtraTrees:** trains an ensemble of 500 randomized trees for each target gene and ranks candidate regulators by feature importance.
-- **GeneLink-inspired GNN:** represents genes as nodes in a graph. Two graph attention layers learn embeddings from expression profiles and observed training edges. A multilayer perceptron scores directed TF–target pairs.
+### 1. GENIE3 — Tree-Based Ensemble Learning
 
-Both methods share the same preprocessing, candidate-edge construction, and evaluation metrics.
+The GENIE3-style approach trains an ExtraTreesRegressor containing 
+500 randomized decision trees for each target gene. Feature 
+importance scores are used to rank potential regulatory interactions.
 
-## Getting started
+![GENIE3 Workflow](assets/genie3_workflow.png)
 
-### 1. Install dependencies
+*Figure source: Huynh-Thu et al. (2010), Figure 1, PLOS ONE. 
+Reproduced under the Creative Commons Attribution License.*
 
-Use Python 3.10 or newer (3.11 is recommended). Open a terminal in this repository.
+[Original GENIE3 paper](https://doi.org/10.1371/journal.pone.0012776)
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+### 2. GeneLink — Graph Neural Network
+
+The GeneLink-inspired model represents genes as graph nodes and 
+known regulatory interactions as directed edges. Graph Attention 
+Networks (GATs) learn gene embeddings, which are used to predict 
+potential TF-target interactions.
+
+```mermaid
+flowchart TD
+    A["Single-Cell Gene Expression Data"] --> C["Gene Expression Features"]
+    B["Known Training Regulatory Edges"] --> D["Graph Construction"]
+    C --> E["Graph Attention Layer 1<br/>64 Dimensions × 4 Heads"]
+    D --> E
+    E --> F["Graph Attention Layer 2<br/>32 Dimensions"]
+    F --> G["Source Gene MLP"]
+    F --> H["Target Gene MLP"]
+    G --> I["Edge-Scoring MLP"]
+    H --> I
+    I --> J["Regulatory Interaction Scores"]
+    J --> K["Ranked Gene Regulatory Network"]
 ```
 
-On Windows, activate the environment with `.venv\Scripts\activate` instead.
+*Architecture of the GeneLink-inspired GNN implemented in this project.*
 
-The GNN uses a CUDA GPU if available; otherwise it runs on the CPU. To install a particular GPU-enabled PyTorch build, see the [PyTorch installation guide](https://pytorch.org/get-started/locally/).
+[Original GeneLink paper](https://doi.org/10.1093/bioinformatics/btac559)
 
-### 2. Prepare the data
+## Dataset
 
-Download the [BEELINE benchmark data (v3)](https://zenodo.org/records/3701939), or use the original HSC files from your experiments. The data are not included in this repository. Follow [data/README.md](data/README.md) to arrange the original, 50% dropout, and 70% dropout variants.
+The project uses the Hematopoietic Stem Cell (HSC) datasets 
+from the BEELINE benchmark.
 
-The loader accepts a cells-by-genes or genes-by-cells CSV with gene/cell identifiers in the first column. The ground-truth CSV must include source and target gene names (for example, `from` and `to`).
+Three conditions are evaluated:
 
-### 3. Run an experiment
+- Original gene expression data
+- 50% simulated dropout
+- 70% simulated dropout
 
-```bash
-python run_experiment.py --data-dir data/HSC-2000-1 --out-dir results/runs/HSC-2000-1
-```
+The inspected experimental notebook contains:
 
-This runs both models with the original project settings, including 500 trees, up to 200 GNN epochs, and top-10 edge evaluation. To run only one model, add `--model genie3` or `--model genelink`.
+- 2,000 cells
+- 11 genes
+- 110 candidate directed regulatory interactions
+- 26 reference regulatory interactions
 
-### 4. Compare all three HSC variants
+[Download the BEELINE dataset](https://zenodo.org/records/3701939)
 
-```bash
-python run_benchmark.py
-```
+Follow the instructions in `data/README.md` to organize the datasets.
 
-Outputs are saved under `results/runs/`: ranked edges, metric tables, precision-recall and ROC plots, GNN training curves, and a cross-dataset comparison plot.
+## Results
 
-## Historical project results
+### Performance Comparison
 
-
-| Dataset | ExtraTrees AP | GNN AP | ExtraTrees AUROC | GNN AUROC |
+| Dropout | ExtraTrees AUPRC | GeneLink AUPRC | ExtraTrees AUROC | GeneLink AUROC |
 |---|---:|---:|---:|---:|
-| HSC-2000-1 (original) | 0.4611 | 0.3710 | 0.7793 | 0.6918 |
-| HSC-2000-1-50 (50% dropout) | 0.4308 | 0.5673 | 0.7477 | 0.7905 |
-| HSC-2000-1-70 (70% dropout) | 0.3785 | 0.3976 | 0.7060 | 0.7021 |
+| Original | 0.4611 | 0.3710 | 0.7793 | 0.6918 |
+| 50% | 0.4308 | **0.5673** | 0.7477 | **0.7905** |
+| 70% | 0.3785 | **0.3976** | 0.7060 | 0.7021 |
 
-See [results/reported_results.csv](results/reported_results.csv) for the additional top-10 metrics.
+### Key Findings
 
-The report found that ExtraTrees performed better on the original data, while the GNN had approximately 31.7% higher average precision at 50% dropout. The notebook run inspected for this repository used 2,000 cells, 11 genes, 110 candidate directed edges, and 26 reference positives after removing self-loops. The 2,000-gene setting is a variance-filter cap, not the number of genes processed.
+- ExtraTrees performed better on the original expression data.
+- GeneLink achieved approximately 31.7% higher AUPRC 
+  at 50% dropout.
+- Precision@10 improved from 40% to 70% at 50% dropout.
+- Both approaches demonstrated complementary strengths 
+  under different levels of data sparsity.
 
-**Evaluation note:** the report scores the full candidate-edge network, including known training positives for the supervised GNN. It is not an independent held-out benchmark and the methods use different supervision. Average precision (AP) is labeled AUPRC in the original project and is computed using scikit-learn's average precision score, not trapezoidal integration. The reference network is incomplete; unlisted edges are treated as negatives for benchmarking, not confirmed biological non-interactions.
+These are historical results from the final project report. 
+The reported evaluation includes the full candidate-edge network, 
+rather than exclusively held-out interactions. A separate held-out 
+evaluation option is available in this repository.
 
-For a separate edge-level holdout with disjoint validation/test negatives, run:
-
-```bash
-python run_experiment.py --data-dir data/HSC-2000-1 --out-dir results/holdout/HSC-2000-1 --protocol holdout
-```
-
-This additional protocol outputs held-out and full-candidate metrics separately. It was not part of the original report; the small test set also limits interpretation. By default, the TF list comes from the ground-truth sources as in the notebook; use `--tf-list path/to/tfs.txt` for an independent regulator list.
-
-## Repository structure
+## Repository Structure
 
 ```text
-GRN-Reconstruction/
+Gene-Regulatory-Network-Reconstruction/
 ├── README.md
 ├── requirements.txt
 ├── .gitignore
-├── run_experiment.py       # Run a single dataset
-├── run_benchmark.py        # Compare all three variants
+├── run_experiment.py
+├── run_benchmark.py
+├── assets/
+│   └── genie3_workflow.png
 ├── src/
 │   ├── __init__.py
-│   ├── preprocessing.py    # Data loading, filtering and candidate edges
-│   ├── genie3.py           # Tree-based regulatory inference
-│   ├── genelink.py         # GAT link-prediction model
-│   └── evaluation.py       # Metrics and plots
+│   ├── preprocessing.py
+│   ├── genie3.py
+│   ├── genelink.py
+│   └── evaluation.py
 ├── data/
 │   └── README.md
 ├── results/
@@ -95,15 +120,74 @@ GRN-Reconstruction/
     └── test_pipeline.py
 ```
 
-Run the test suite with `python -m unittest discover -s tests -v`. It uses generated toy data and does not require downloading BEELINE. Both model paths and the disjoint holdout were smoke-tested on CPU using Python 3.12, PyTorch 2.5.1 and PyTorch Geometric 2.6.1. The original HSC datasets were not rerun. Use `python run_experiment.py --help` to view all options.
+## Installation
 
-## References and acknowledgments
+Clone the repository and install the required dependencies.
 
-- Pratapa et al. (2020). *Benchmarking algorithms for gene regulatory network inference from single-cell transcriptomic data.* Nature Methods. [BEELINE dataset](https://doi.org/10.5281/zenodo.3701939) / [BEELINE code](https://github.com/Murali-group/Beeline).
-- Huynh-Thu et al. (2010). *Inferring regulatory networks from expression data using tree-based methods.* PLOS ONE.
-- Chen and Liu (2022). *Graph attention network for link prediction of gene regulations from single-cell RNA-sequencing data.* Bioinformatics.
-- Veličković et al. (2018). *Graph Attention Networks.* ICLR.
+```bash
+git clone https://github.com/JaySawant31/Gene-Regulatory-Network-Reconstruction.git
 
-This repository is based on Jay Sunil Sawant's implementation for the CSE 7850 Machine Learning for Computational Biology course project at Georgia Tech. The course report also credits Kartheek Bellamkonda, Shreya S. Chivilkar, Anupama A. Nair, and Vanshika Shah.
+cd Gene-Regulatory-Network-Reconstruction
 
-This is an educational research implementation inspired by GENIE3 and GeneLink, not the official implementations of either published method. The benchmark data retain their original license; they are not redistributed here.
+pip install -r requirements.txt
+```
+
+## Running the Models
+
+### Run both models on a single dataset
+
+```bash
+python run_experiment.py --data-dir data/HSC-2000-1 --out-dir results/runs/HSC-2000-1
+```
+
+### Run all three benchmark datasets
+
+```bash
+python run_benchmark.py
+```
+
+### Run the optional held-out evaluation
+
+```bash
+python run_experiment.py --data-dir data/HSC-2000-1 --out-dir results/holdout/HSC-2000-1 --protocol holdout
+```
+
+### Run automated tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The outputs include ranked regulatory interactions, performance 
+metrics, ROC curves, precision-recall curves, and GNN training plots.
+
+## Technologies Used
+
+- Python
+- PyTorch
+- PyTorch Geometric
+- Scikit-learn
+- NumPy
+- Pandas
+- Matplotlib
+- Graph Neural Networks
+- Ensemble Learning
+
+## Acknowledgments
+
+Developed as part of the CSE 7850 Machine Learning for Computational 
+Biology course at the Georgia Institute of Technology.
+
+The repository is based on the technical implementation by 
+Jay Sunil Sawant. The original course report also credits 
+Kartheek Bellamkonda, Shreya S. Chivilkar, Anupama A. Nair, 
+and Vanshika Shah.
+
+## References
+
+1. [BEELINE — Pratapa et al., Nature Methods, 2020](https://github.com/Murali-group/Beeline)
+2. [GENIE3 — Huynh-Thu et al., PLOS ONE, 2010](https://doi.org/10.1371/journal.pone.0012776)
+3. [GeneLink — Chen and Liu, Bioinformatics, 2022](https://doi.org/10.1093/bioinformatics/btac559)
+
+This repository contains research implementations inspired by 
+GENIE3 and GeneLink, rather than their official implementations.
