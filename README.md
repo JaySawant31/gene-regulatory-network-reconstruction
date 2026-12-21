@@ -191,3 +191,11 @@ and Vanshika Shah.
 
 This repository contains research implementations inspired by 
 GENIE3 and GeneLink, rather than their official implementations.
+
+## License
+
+The original source code in this repository is licensed under 
+the MIT License.
+
+Third-party datasets and figures retain their respective 
+original licenses.
